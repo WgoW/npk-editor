@@ -140,6 +140,10 @@ func (a *Album) ReadFrom(r io.ReadSeeker) error {
 			return err
 		}
 
+		if a.Count < 0 || a.Count > 100000 {
+			return fmt.Errorf("invalid sprite count in IMG header: %d", a.Count)
+		}
+
 		if a.Version == Ver4 {
 			// Read palette
 			var paletteSize int32
@@ -157,6 +161,9 @@ func (a *Album) ReadFrom(r io.ReadSeeker) error {
 			if err := binary.Read(r, binary.LittleEndian, &numTables); err != nil {
 				return err
 			}
+			if numTables < 0 || numTables > 100 {
+				return fmt.Errorf("invalid palette table count in IMG: %d", numTables)
+			}
 			a.Tables = make([][]color.RGBA, numTables)
 			for i := int32(0); i < numTables; i++ {
 				var tableSize int32
@@ -173,6 +180,9 @@ func (a *Album) ReadFrom(r io.ReadSeeker) error {
 			var numTextures int32
 			if err := binary.Read(r, binary.LittleEndian, &numTextures); err != nil {
 				return err
+			}
+			if numTextures < 0 || numTextures > 10000 {
+				return fmt.Errorf("invalid texture count in Ver5 IMG: %d", numTextures)
 			}
 			var albumLength uint32
 			if err := binary.Read(r, binary.LittleEndian, &albumLength); err != nil {
@@ -214,6 +224,12 @@ func (a *Album) ReadFrom(r io.ReadSeeker) error {
 				if err := binary.Read(r, binary.LittleEndian, &tex.Height); err != nil {
 					return err
 				}
+				if tex.Length < 0 || tex.Length > 50*1024*1024 {
+					return fmt.Errorf("invalid texture payload length: %d", tex.Length)
+				}
+				if tex.Width < 0 || tex.Width > 16384 || tex.Height < 0 || tex.Height > 16384 {
+					return fmt.Errorf("invalid texture size: %dx%d", tex.Width, tex.Height)
+				}
 				a.Textures[i] = tex
 			}
 		}
@@ -254,6 +270,33 @@ func (a *Album) ReadFrom(r io.ReadSeeker) error {
 			}
 			if err := binary.Read(r, binary.LittleEndian, &s.Length); err != nil {
 				return err
+			}
+			// If dimensions are out of valid range, this sprite uses an unknown/unsupported layout.
+			// Treat it as an empty placeholder rather than crashing the whole NPK load.
+			if s.Width < 0 || s.Width > 16384 || s.Height < 0 || s.Height > 16384 {
+				// Best-effort: read X/Y/FrameWidth/FrameHeight to keep stream aligned,
+				// then mark sprite as empty and continue.
+				var dummy int32
+				for k := 0; k < 4; k++ {
+					_ = binary.Read(r, binary.LittleEndian, &dummy)
+				}
+				s.Width = 0
+				s.Height = 0
+				s.Length = 0
+				s.CompressMode = COMPRESS_NONE
+				continue
+			}
+			if s.CompressMode != COMPRESS_NONE && (s.Length < 0 || s.Length > 50*1024*1024) {
+				// Payload length out of range — skip gracefully
+				var dummy int32
+				for k := 0; k < 4; k++ {
+					_ = binary.Read(r, binary.LittleEndian, &dummy)
+				}
+				s.Width = 0
+				s.Height = 0
+				s.Length = 0
+				s.CompressMode = COMPRESS_NONE
+				continue
 			}
 			if err := binary.Read(r, binary.LittleEndian, &s.X); err != nil {
 				return err
@@ -339,6 +382,13 @@ func (a *Album) ReadFrom(r io.ReadSeeker) error {
 				}
 				s.Length = s.Width * s.Height * int32(bytesPerPixel)
 			}
+			if s.Length < 0 || s.Length > 50*1024*1024 {
+				// Skip this sprite's payload instead of crashing the whole load
+				s.Width = 0
+				s.Height = 0
+				s.Length = 0
+				continue
+			}
 			s.Data = make([]byte, s.Length)
 			if _, err := io.ReadFull(r, s.Data); err != nil {
 				return err
@@ -411,12 +461,28 @@ func (a *Album) ReadFrom(r io.ReadSeeker) error {
 				return err
 			}
 
+			// Gracefully skip sprites with invalid dimensions or payload sizes
+			if s.Width < 0 || s.Width > 16384 || s.Height < 0 || s.Height > 16384 {
+				s.Width = 0
+				s.Height = 0
+				s.Length = 0
+				s.CompressMode = COMPRESS_NONE
+				continue
+			}
+
 			if s.CompressMode == COMPRESS_NONE {
 				bytesPerPixel := 2
 				if s.Type == ARGB_8888 {
 					bytesPerPixel = 4
 				}
 				s.Length = s.Width * s.Height * int32(bytesPerPixel)
+			}
+			if s.Length < 0 || s.Length > 50*1024*1024 {
+				s.Width = 0
+				s.Height = 0
+				s.Length = 0
+				s.CompressMode = COMPRESS_NONE
+				continue
 			}
 			s.Data = make([]byte, s.Length)
 			if _, err := io.ReadFull(r, s.Data); err != nil {

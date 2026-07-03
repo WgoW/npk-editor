@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 const NPK_FLAG = "NeoplePack_Bill"
@@ -25,6 +27,22 @@ func init() {
 	NpkKey[255] = 0
 }
 
+func GbkToUtf8(gbkData []byte) (string, error) {
+	d, err := simplifiedchinese.GBK.NewDecoder().Bytes(gbkData)
+	if err != nil {
+		return "", err
+	}
+	return string(d), nil
+}
+
+func Utf8ToGbk(utf8Str string) ([]byte, error) {
+	d, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(utf8Str))
+	if err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
 // DecryptPath decrypts the XOR-encrypted 256-byte path from DNF NPK index
 func DecryptPath(encrypted []byte) string {
 	var decrypted []byte
@@ -35,13 +53,20 @@ func DecryptPath(encrypted []byte) string {
 		}
 		decrypted = append(decrypted, b)
 	}
+	if utf8Str, err := GbkToUtf8(decrypted); err == nil {
+		return utf8Str
+	}
 	return string(decrypted)
 }
 
 // EncryptPath encrypts a path string into a 256-byte XOR-encrypted slice
 func EncryptPath(path string) []byte {
 	encrypted := make([]byte, 256)
-	copy(encrypted, []byte(path))
+	pathBytes := []byte(path)
+	if gbkBytes, err := Utf8ToGbk(path); err == nil {
+		pathBytes = gbkBytes
+	}
+	copy(encrypted, pathBytes)
 	for i := 0; i < 256; i++ {
 		encrypted[i] ^= NpkKey[i]
 	}

@@ -9,5 +9,6 @@ export {
 
 export {
     AlbumInfo,
-    SpriteInfo
+    SpriteInfo,
+    SwapHistoryEntry
 } from "./models.js";

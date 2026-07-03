@@ -11,6 +11,7 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * AddSprite 追加一帧贴图
  * @param {number} albumIndex
  * @param {string} pngBase64
  * @param {string} colorBitsStr
@@ -21,6 +22,24 @@ export function AddSprite(albumIndex, pngBase64, colorBitsStr) {
 }
 
 /**
+ * AddSwapHistoryEntry 追加一条替换历史记录
+ * @param {$models.SwapHistoryEntry} entry
+ * @returns {$CancellablePromise<void>}
+ */
+export function AddSwapHistoryEntry(entry) {
+    return $Call.ByID(732598742, entry);
+}
+
+/**
+ * ClearSwapHistory 清空全部替换历史
+ * @returns {$CancellablePromise<void>}
+ */
+export function ClearSwapHistory() {
+    return $Call.ByID(3681861904);
+}
+
+/**
+ * DeleteSprite 删除一帧贴图
  * @param {number} albumIndex
  * @param {number} spriteIndex
  * @returns {$CancellablePromise<void>}
@@ -30,6 +49,16 @@ export function DeleteSprite(albumIndex, spriteIndex) {
 }
 
 /**
+ * DeleteSwapHistoryEntry 删除指定 id 的历史记录
+ * @param {string} id
+ * @returns {$CancellablePromise<void>}
+ */
+export function DeleteSwapHistoryEntry(id) {
+    return $Call.ByID(2303489218, id);
+}
+
+/**
+ * ExportSpriteToPNG 导出贴图为 PNG
  * @param {number} albumIndex
  * @param {number} spriteIndex
  * @returns {$CancellablePromise<void>}
@@ -39,26 +68,68 @@ export function ExportSpriteToPNG(albumIndex, spriteIndex) {
 }
 
 /**
- * @param {number} albumIndex
- * @returns {$CancellablePromise<$models.SpriteInfo[]>}
+ * GetLastDirectory 获取上次成功加载的 NPK 目录路径（若该目录仍存在）
+ * @returns {$CancellablePromise<string>}
  */
-export function GetSprites(albumIndex) {
-    return $Call.ByID(1581312840, albumIndex).then(/** @type {($result: any) => any} */(($result) => {
+export function GetLastDirectory() {
+    return $Call.ByID(274352085);
+}
+
+/**
+ * GetNpkTagsMap 获取所有已设置的 NPK 文件自定义标签映射表
+ * @returns {$CancellablePromise<{ [_ in string]?: string[] }>}
+ */
+export function GetNpkTagsMap() {
+    return $Call.ByID(1916076510).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType1($result);
     }));
 }
 
 /**
- * @param {string} path
- * @returns {$CancellablePromise<$models.AlbumInfo[]>}
+ * GetSprites 获取指定分包（Album）的贴图序列
+ * @param {number} albumIndex
+ * @returns {$CancellablePromise<$models.SpriteInfo[]>}
  */
-export function OpenNpk(path) {
-    return $Call.ByID(1438107505, path).then(/** @type {($result: any) => any} */(($result) => {
+export function GetSprites(albumIndex) {
+    return $Call.ByID(1581312840, albumIndex).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType3($result);
     }));
 }
 
 /**
+ * GetSwapHistory 获取所有外观替换历史记录
+ * @returns {$CancellablePromise<$models.SwapHistoryEntry[]>}
+ */
+export function GetSwapHistory() {
+    return $Call.ByID(61425063).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType5($result);
+    }));
+}
+
+/**
+ * OpenNpk 打开指定路径的 NPK 文件
+ * @param {string} path
+ * @returns {$CancellablePromise<$models.AlbumInfo[]>}
+ */
+export function OpenNpk(path) {
+    return $Call.ByID(1438107505, path).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType7($result);
+    }));
+}
+
+/**
+ * OpenNpkByBasename 通过文件名打开选择目录中的 NPK 文件
+ * @param {string} basename
+ * @returns {$CancellablePromise<$models.AlbumInfo[]>}
+ */
+export function OpenNpkByBasename(basename) {
+    return $Call.ByID(1365429430, basename).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType7($result);
+    }));
+}
+
+/**
+ * ReplaceSprite 替换单帧贴图内容
  * @param {number} albumIndex
  * @param {number} spriteIndex
  * @param {string} pngBase64
@@ -70,6 +141,7 @@ export function ReplaceSprite(albumIndex, spriteIndex, pngBase64, colorBitsStr) 
 }
 
 /**
+ * SaveActiveNpk 直接保存（覆盖原文件）
  * @returns {$CancellablePromise<void>}
  */
 export function SaveActiveNpk() {
@@ -77,15 +149,56 @@ export function SaveActiveNpk() {
 }
 
 /**
- * @returns {$CancellablePromise<$models.AlbumInfo[]>}
+ * SaveActiveNpkAs 另存为 NPK 文件
+ * @returns {$CancellablePromise<void>}
  */
-export function SelectAndOpenNpk() {
-    return $Call.ByID(1061593274).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType3($result);
+export function SaveActiveNpkAs() {
+    return $Call.ByID(4128239576);
+}
+
+/**
+ * ScanNpkDirectory 扫描指定目录中的 NPK 文件
+ * @param {string} dir
+ * @returns {$CancellablePromise<string[]>}
+ */
+export function ScanNpkDirectory(dir) {
+    return $Call.ByID(166644513, dir).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType0($result);
     }));
 }
 
 /**
+ * SelectNpkDirectory 弹出选择目录对话框，并扫描其中所有的 NPK 文件
+ * @returns {$CancellablePromise<string[]>}
+ */
+export function SelectNpkDirectory() {
+    return $Call.ByID(886913092).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType0($result);
+    }));
+}
+
+/**
+ * SetNpkTags 设置指定 NPK 文件的自定义标签，并持久化保存
+ * @param {string} filename
+ * @param {string[]} tags
+ * @returns {$CancellablePromise<void>}
+ */
+export function SetNpkTags(filename, tags) {
+    return $Call.ByID(2218287060, filename, tags);
+}
+
+/**
+ * SwapAlbums 交换两个 IMG 分包（Album）的外观数据（支持双向替换功能）
+ * @param {number} indexA
+ * @param {number} indexB
+ * @returns {$CancellablePromise<void>}
+ */
+export function SwapAlbums(indexA, indexB) {
+    return $Call.ByID(4080708009, indexA, indexB);
+}
+
+/**
+ * UpdateSpriteCoords 更新贴图偏移坐标
  * @param {number} albumIndex
  * @param {number} spriteIndex
  * @param {number} x
@@ -97,6 +210,7 @@ export function UpdateSpriteCoords(albumIndex, spriteIndex, x, y) {
 }
 
 /**
+ * UpdateSpriteFrameSize 更新画布尺寸
  * @param {number} albumIndex
  * @param {number} spriteIndex
  * @param {number} frameWidth
@@ -108,7 +222,11 @@ export function UpdateSpriteFrameSize(albumIndex, spriteIndex, frameWidth, frame
 }
 
 // Private type creation functions
-const $$createType0 = $models.SpriteInfo.createFrom;
-const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = $models.AlbumInfo.createFrom;
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = $Create.Map($Create.Any, $$createType0);
+const $$createType2 = $models.SpriteInfo.createFrom;
 const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = $models.SwapHistoryEntry.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $models.AlbumInfo.createFrom;
+const $$createType7 = $Create.Array($$createType6);

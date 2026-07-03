@@ -40,6 +40,13 @@ export class AlbumInfo {
              */
             this["version"] = "";
         }
+        if (!("tags" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["tags"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -50,7 +57,11 @@ export class AlbumInfo {
      * @returns {AlbumInfo}
      */
     static createFrom($$source = {}) {
+        const $$createField4_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("tags" in $$parsedSource) {
+            $$parsedSource["tags"] = $$createField4_0($$parsedSource["tags"]);
+        }
         return new AlbumInfo(/** @type {Partial<AlbumInfo>} */($$parsedSource));
     }
 }
@@ -153,3 +164,62 @@ export class SpriteInfo {
         return new SpriteInfo(/** @type {Partial<SpriteInfo>} */($$parsedSource));
     }
 }
+
+export class SwapHistoryEntry {
+    /**
+     * Creates a new SwapHistoryEntry instance.
+     * @param {Partial<SwapHistoryEntry>} [$$source = {}] - The source object to create the SwapHistoryEntry.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("timestamp" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["timestamp"] = "";
+        }
+        if (!("npkFile" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["npkFile"] = "";
+        }
+        if (!("pathA" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["pathA"] = "";
+        }
+        if (!("pathB" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["pathB"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SwapHistoryEntry instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {SwapHistoryEntry}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SwapHistoryEntry(/** @type {Partial<SwapHistoryEntry>} */($$parsedSource));
+    }
+}
+
+// Private type creation functions
+const $$createType0 = $Create.Array($Create.Any);

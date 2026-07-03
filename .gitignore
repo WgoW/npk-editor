@@ -9,4 +9,7 @@ build/ios/xcode/overlay.json
 build/ios/xcode/gen/
 build/android/overlay.json
 build/android/gen/
-/ExtractorSharp/*
+.idea/*
+# But keep dictionaries to have less false positives in spellcheck inspection.
+!.idea/dictionaries
+.DS_Store

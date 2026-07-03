@@ -1,11 +1,12 @@
 import { defineStore } from 'pinia';
-import { OpenNpk, SelectAndOpenNpk, GetSprites, SaveActiveNpk, ExportSpriteToPNG, ReplaceSprite, AddSprite, DeleteSprite, UpdateSpriteCoords, UpdateSpriteFrameSize } from '../../bindings/npk-editor/npkservice';
+import { OpenNpk, GetSprites, SaveActiveNpk, SaveActiveNpkAs, ExportSpriteToPNG, ReplaceSprite, AddSprite, DeleteSprite, UpdateSpriteCoords, UpdateSpriteFrameSize, SelectNpkDirectory, OpenNpkByBasename, SwapAlbums, GetLastDirectory, ScanNpkDirectory, GetNpkTagsMap, SetNpkTags, GetSwapHistory, AddSwapHistoryEntry, DeleteSwapHistoryEntry, ClearSwapHistory } from '../../bindings/npk-editor/npkservice';
 
 export interface AlbumInfo {
   index: number;
   path: string;
   size: number;
   version: string;
+  tags?: string[];
 }
 
 export interface SpriteInfo {
@@ -22,8 +23,18 @@ export interface SpriteInfo {
   preview?: string; // base64 data URL
 }
 
+export interface SwapHistoryEntry {
+  id: string;
+  timestamp: string;
+  npkFile: string;
+  pathA: string;
+  pathB: string;
+}
+
 export const useNpkStore = defineStore('npk', {
   state: () => ({
+    npkFiles: [] as string[],
+    selectedNpkFilename: '',
     albums: [] as AlbumInfo[],
     selectedAlbumIndex: -1,
     sprites: [] as SpriteInfo[],
@@ -31,6 +42,14 @@ export const useNpkStore = defineStore('npk', {
     loading: false,
     error: null as string | null,
     activeNpkPath: '' as string,
+    npkTagsMap: {} as Record<string, string[]>,
+    swapHistory: [] as SwapHistoryEntry[],
+    
+    // Swap points state
+    swapPointAIndex: -1,
+    swapPointAPath: '',
+    swapPointBIndex: -1,
+    swapPointBPath: '',
   }),
 
   getters: {
@@ -45,19 +64,120 @@ export const useNpkStore = defineStore('npk', {
         return this.sprites[this.selectedSpriteIndex];
       }
       return null;
+    },
+    isSwapReady(): boolean {
+      return this.swapPointAIndex !== -1 && 
+             this.swapPointBIndex !== -1 && 
+             this.swapPointAIndex !== this.swapPointBIndex;
     }
   },
 
   actions: {
-    async selectAndOpenNpk() {
+    async loadNpkTagsMap() {
+      try {
+        const res = await GetNpkTagsMap();
+        this.npkTagsMap = res || {};
+      } catch (err) {
+        console.error('Failed to load custom NPK tags:', err);
+      }
+    },
+
+    async loadSwapHistory() {
+      try {
+        const res = await GetSwapHistory();
+        this.swapHistory = res || [];
+      } catch (err) {
+        console.error('Failed to load swap history:', err);
+      }
+    },
+
+    async deleteHistoryEntry(id: string) {
+      try {
+        await DeleteSwapHistoryEntry(id);
+        this.swapHistory = this.swapHistory.filter(e => e.id !== id);
+      } catch (err: any) {
+        this.error = err.message || String(err);
+      }
+    },
+
+    async clearHistory() {
+      try {
+        await ClearSwapHistory();
+        this.swapHistory = [];
+      } catch (err: any) {
+        this.error = err.message || String(err);
+      }
+    },
+
+    async setNpkTags(filename: string, tags: string[]) {
+      try {
+        await SetNpkTags(filename, tags);
+        this.npkTagsMap[filename] = tags;
+      } catch (err: any) {
+        this.error = err.message || String(err);
+      }
+    },
+
+    async loadLastDirectory() {
       this.loading = true;
       this.error = null;
       try {
-        const res = await SelectAndOpenNpk();
-        this.albums = res || [];
+        await this.loadNpkTagsMap();
+        await this.loadSwapHistory();
+        const lastDir = await GetLastDirectory();
+        if (lastDir) {
+          const files = await ScanNpkDirectory(lastDir);
+          this.npkFiles = files || [];
+          this.selectedNpkFilename = '';
+          this.albums = [];
+          this.selectedAlbumIndex = -1;
+          this.sprites = [];
+          this.selectedSpriteIndex = -1;
+          this.activeNpkPath = '';
+          this.clearSwapPoints();
+        }
+      } catch (err: any) {
+        this.error = err.message || String(err);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async selectNpkDirectory() {
+      this.loading = true;
+      this.error = null;
+      try {
+        await this.loadNpkTagsMap();
+        await this.loadSwapHistory();
+        const files = await SelectNpkDirectory();
+        this.npkFiles = files || [];
+        this.selectedNpkFilename = '';
+        this.albums = [];
         this.selectedAlbumIndex = -1;
         this.sprites = [];
         this.selectedSpriteIndex = -1;
+        this.activeNpkPath = '';
+        this.clearSwapPoints();
+      } catch (err: any) {
+        this.error = err.message || String(err);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async selectNpkFile(filename: string) {
+      this.selectedNpkFilename = filename;
+      this.albums = [];
+      this.selectedAlbumIndex = -1;
+      this.sprites = [];
+      this.selectedSpriteIndex = -1;
+      this.loading = true;
+      this.error = null;
+      this.clearSwapPoints();
+      try {
+        const res = await OpenNpkByBasename(filename);
+        this.albums = res || [];
+        this.activeNpkPath = filename;
       } catch (err: any) {
         this.error = err.message || String(err);
       } finally {
@@ -75,6 +195,7 @@ export const useNpkStore = defineStore('npk', {
         this.sprites = [];
         this.selectedSpriteIndex = -1;
         this.activeNpkPath = path;
+        this.clearSwapPoints();
       } catch (err: any) {
         this.error = err.message || String(err);
       } finally {
@@ -105,6 +226,116 @@ export const useNpkStore = defineStore('npk', {
       this.selectedSpriteIndex = index;
     },
 
+    setSwapPointA(index: number, path: string) {
+      this.swapPointAIndex = index;
+      this.swapPointAPath = path;
+    },
+
+    setSwapPointB(index: number, path: string) {
+      this.swapPointBIndex = index;
+      this.swapPointBPath = path;
+    },
+
+    clearSwapPoints() {
+      this.swapPointAIndex = -1;
+      this.swapPointAPath = '';
+      this.swapPointBIndex = -1;
+      this.swapPointBPath = '';
+    },
+
+    async swapPoints() {
+      if (!this.isSwapReady) return;
+      this.loading = true;
+      this.error = null;
+      const pathA = this.swapPointAPath;
+      const pathB = this.swapPointBPath;
+      const idxA = this.swapPointAIndex;
+      const idxB = this.swapPointBIndex;
+      try {
+        await SwapAlbums(idxA, idxB);
+        
+        // Record history entry
+        const entry = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: new Date().toISOString(),
+          npkFile: this.selectedNpkFilename,
+          pathA,
+          pathB,
+        };
+        await AddSwapHistoryEntry(entry);
+        this.swapHistory.unshift(entry);
+        
+        // Re-read current NPK files layout to refresh the store
+        if (this.selectedNpkFilename) {
+          const res = await OpenNpkByBasename(this.selectedNpkFilename);
+          this.albums = res || [];
+          
+          // Re-select active album to refresh sprites
+          if (this.selectedAlbumIndex !== -1) {
+            const spritesRes = await GetSprites(this.selectedAlbumIndex);
+            this.sprites = spritesRes || [];
+          }
+        }
+        this.clearSwapPoints();
+      } catch (err: any) {
+        this.error = err.message || String(err);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    // Re-apply a historical swap (works as both redo and undo since A↔B is symmetric)
+    async swapByHistory(entry: SwapHistoryEntry) {
+      this.loading = true;
+      this.error = null;
+      try {
+        // Ensure the right NPK is open
+        if (this.selectedNpkFilename !== entry.npkFile) {
+          const res = await OpenNpkByBasename(entry.npkFile);
+          this.albums = res || [];
+          this.selectedNpkFilename = entry.npkFile;
+          this.activeNpkPath = entry.npkFile;
+          this.selectedAlbumIndex = -1;
+          this.sprites = [];
+          this.selectedSpriteIndex = -1;
+        }
+
+        // Find album indices by path
+        const idxA = this.albums.findIndex(a => a.path === entry.pathA);
+        const idxB = this.albums.findIndex(a => a.path === entry.pathB);
+        if (idxA === -1 || idxB === -1) {
+          this.error = `未能在 ${entry.npkFile} 中找到对应的分包路径，可能已被修改`;
+          return;
+        }
+
+        await SwapAlbums(idxA, idxB);
+
+        // Record the re-swap as a new history entry
+        const newEntry = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: new Date().toISOString(),
+          npkFile: entry.npkFile,
+          pathA: entry.pathA,
+          pathB: entry.pathB,
+        };
+        await AddSwapHistoryEntry(newEntry);
+        this.swapHistory.unshift(newEntry);
+
+        // Refresh albums and sprites
+        const refreshed = await OpenNpkByBasename(entry.npkFile);
+        this.albums = refreshed || [];
+        if (this.selectedAlbumIndex !== -1) {
+          const spritesRes = await GetSprites(this.selectedAlbumIndex);
+          this.sprites = spritesRes || [];
+        }
+        this.clearSwapPoints();
+      } catch (err: any) {
+        this.error = err.message || String(err);
+      } finally {
+        this.loading = false;
+      }
+    },
+
     async updateCoords(x: number, y: number) {
       if (this.selectedAlbumIndex === -1 || this.selectedSpriteIndex === -1) return;
       try {
@@ -132,7 +363,6 @@ export const useNpkStore = defineStore('npk', {
       this.loading = true;
       try {
         await ReplaceSprite(this.selectedAlbumIndex, this.selectedSpriteIndex, pngBase64, colorBits);
-        // Refresh sprites list to get new dimensions and preview
         const res = await GetSprites(this.selectedAlbumIndex);
         this.sprites = res || [];
       } catch (err: any) {
@@ -176,6 +406,17 @@ export const useNpkStore = defineStore('npk', {
       this.loading = true;
       try {
         await SaveActiveNpk();
+      } catch (err: any) {
+        this.error = err.message || String(err);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async saveActiveNpkAs() {
+      this.loading = true;
+      try {
+        await SaveActiveNpkAs();
       } catch (err: any) {
         this.error = err.message || String(err);
       } finally {
