@@ -76,8 +76,15 @@
             >
               <div class="flex items-center gap-2 w-full min-w-0">
                 <i class="i-lucide-package text-xs shrink-0 inline-block align-middle w-3.5 h-3.5" :class="store.selectedNpkFilename === item.name ? 'text-brand-primary' : 'text-brand-textMuted'"></i>
-                <span class="text-[11px] truncate flex-1 font-medium" :class="store.selectedNpkFilename === item.name ? 'font-bold' : ''" :title="item.name">{{ item.name }}</span>
+                <span class="text-[11px] truncate flex-1 font-medium select-text" :class="store.selectedNpkFilename === item.name ? 'font-bold' : ''" :title="item.name">{{ item.name }}</span>
                 
+                <!-- Copy NPK Name Button (shows on hover) -->
+                <div @click.stop class="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity duration-150 mr-0.5">
+                  <button @click="copyToClipboard(item.name, 'NPK 文件名')" class="hover:text-brand-primary p-0.5 rounded cursor-pointer flex-center" title="复制 NPK 文件名">
+                    <i class="i-lucide-copy inline-block w-3 h-3 align-middle text-slate-400 hover:text-brand-primary"></i>
+                  </button>
+                </div>
+
                 <!-- Custom tags editor trigger (shows on hover) -->
                 <div @click.stop class="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
                   <n-popover trigger="click" placement="right-start" @update:show="(show) => show && startEditingTags(item.name)">
@@ -303,7 +310,7 @@
             <div 
               @click="store.selectAlbum(album.index)"
               :class="[
-                'px-4 py-3 border-b border-brand-border/40 cursor-pointer transition-all duration-150 flex flex-col min-w-0 border-l-4 h-[78px] justify-center',
+                'px-4 py-3 border-b border-brand-border/40 cursor-pointer transition-all duration-150 flex flex-col min-w-0 border-l-4 h-[78px] justify-center group',
                 store.selectedAlbumIndex === album.index 
                   ? 'bg-brand-primary/8 border-l-brand-primary shadow-xs' 
                   : 'border-l-transparent hover:bg-slate-200/40'
@@ -316,17 +323,29 @@
                 </span>
 
                 <div class="flex-1 min-w-0">
-                  <div class="text-[11px] truncate transition-colors" :class="store.selectedAlbumIndex === album.index ? 'text-brand-primary font-bold' : 'text-brand-text font-semibold'" :title="album.path">
+                  <div class="text-[11px] truncate transition-colors select-text" :class="store.selectedAlbumIndex === album.index ? 'text-brand-primary font-bold' : 'text-brand-text font-semibold'" :title="album.path">
                     {{ getFilename(album.path) }}
                   </div>
-                  <div class="text-[9px] truncate mt-0.5 transition-colors" :class="store.selectedAlbumIndex === album.index ? 'text-brand-primary/75' : 'text-brand-textMuted'" :title="album.path">
+                  <div class="text-[9px] truncate mt-0.5 transition-colors select-text" :class="store.selectedAlbumIndex === album.index ? 'text-brand-primary/75' : 'text-brand-textMuted'" :title="album.path">
                     {{ getDir(album.path) }}
                   </div>
                 </div>
 
-                <div class="flex flex-col items-end gap-0.5 shrink-0 font-mono text-[8px]">
-                  <span class="px-1.5 rounded scale-90 origin-right transition-colors" :class="store.selectedAlbumIndex === album.index ? 'bg-brand-primary/20 text-brand-primary font-bold' : 'bg-brand-border text-brand-text'">{{ album.version }}</span>
-                  <span class="scale-90 origin-right mt-0.5 transition-colors" :class="store.selectedAlbumIndex === album.index ? 'text-brand-primary/80 font-bold' : 'text-brand-textMuted'">{{ formatSize(album.size) }}</span>
+                <div class="flex flex-col items-end gap-0.5 shrink-0 font-mono text-[8px] relative w-16 h-8 justify-center">
+                  <!-- Version/Size (visible by default, hidden on hover) -->
+                  <div class="flex flex-col items-end gap-0.5 group-hover:opacity-0 transition-opacity duration-150">
+                    <span class="px-1.5 rounded scale-90 origin-right transition-colors" :class="store.selectedAlbumIndex === album.index ? 'bg-brand-primary/20 text-brand-primary font-bold' : 'bg-brand-border text-brand-text'">{{ album.version }}</span>
+                    <span class="scale-90 origin-right mt-0.5 transition-colors" :class="store.selectedAlbumIndex === album.index ? 'text-brand-primary/80 font-bold' : 'text-brand-textMuted'">{{ formatSize(album.size) }}</span>
+                  </div>
+                  <!-- Copy buttons (hidden by default, visible on hover) -->
+                  <div @click.stop class="absolute inset-0 flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+                    <button @click="copyToClipboard(getFilename(album.path), 'IMG 文件名')" class="hover:text-brand-primary p-0.5 bg-white hover:bg-slate-100 rounded border border-slate-200 cursor-pointer flex items-center justify-center" title="复制文件名">
+                      <i class="i-lucide-copy inline-block w-3 h-3 text-slate-500 hover:text-brand-primary"></i>
+                    </button>
+                    <button @click="copyToClipboard(album.path, 'IMG 完整路径')" class="hover:text-brand-primary p-0.5 bg-white hover:bg-slate-100 rounded border border-slate-200 cursor-pointer flex items-center justify-center" title="复制完整路径">
+                      <i class="i-lucide-link inline-block w-3 h-3 text-slate-500 hover:text-brand-primary"></i>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -855,6 +874,15 @@ const formatSize = (bytes: number) => {
   const sizes = ['B', 'KB', 'MB', 'GB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+};
+
+const copyToClipboard = async (text: string, label: string) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    message.success(`已复制${label}：${text}`);
+  } catch (err) {
+    message.error('复制失败，请重试');
+  }
 };
 
 // Offset coordination methods
