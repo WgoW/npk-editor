@@ -13,3 +13,7 @@ build/android/gen/
 # But keep dictionaries to have less false positives in spellcheck inspection.
 !.idea/dictionaries
 .DS_Store
+
+# NPK游戏资源文件（体积过大，不适合直接纳入git）
+ImagePacks2/
+*.NPK
