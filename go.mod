@@ -2,7 +2,10 @@ module npk-editor
 
 go 1.25.0
 
-require github.com/wailsapp/wails/v3 v3.0.0-alpha2.111
+require (
+	github.com/wailsapp/wails/v3 v3.0.0-alpha2.111
+	golang.org/x/text v0.38.0
+)
 
 require (
 	github.com/adrg/xdg v0.5.3 // indirect
@@ -14,5 +17,4 @@ require (
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/wailsapp/wails/webview2 v1.0.27 // indirect
 	golang.org/x/sys v0.43.0 // indirect
-	golang.org/x/text v0.38.0 // indirect
 )

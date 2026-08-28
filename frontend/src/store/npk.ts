@@ -6,7 +6,7 @@ export interface AlbumInfo {
   path: string;
   size: number;
   version: string;
-  tags?: string[];
+  tags?: string[] | null;
 }
 
 export interface SpriteInfo {
@@ -42,7 +42,7 @@ export const useNpkStore = defineStore('npk', {
     loading: false,
     error: null as string | null,
     activeNpkPath: '' as string,
-    npkTagsMap: {} as Record<string, string[]>,
+    npkTagsMap: {} as Record<string, string[] | null | undefined>,
     swapHistory: [] as SwapHistoryEntry[],
     
     // Swap points state
