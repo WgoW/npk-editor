@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { OpenNpk, GetSprites, SaveActiveNpk, SaveActiveNpkAs, ExportSpriteToPNG, ReplaceSprite, AddSprite, DeleteSprite, UpdateSpriteCoords, UpdateSpriteFrameSize, SelectNpkDirectory, OpenNpkByBasename, SwapAlbums, GetLastDirectory, ScanNpkDirectory, GetNpkTagsMap, SetNpkTags, GetSwapHistory, AddSwapHistoryEntry, DeleteSwapHistoryEntry, ClearSwapHistory } from '../../bindings/npk-editor/npkservice';
+import { OpenNpk, GetSprites, SaveActiveNpk, SaveActiveNpkAs, ExportSpriteToPNG, ReplaceSprite, AddSprite, DeleteSprite, UpdateSpriteCoords, UpdateSpriteFrameSize, SelectNpkDirectory, OpenNpkByBasename, SwapAlbumPaths, GetLastDirectory, ScanNpkDirectory, GetNpkTagsMap, SetNpkTags, GetSwapHistory, AddSwapHistoryEntry, DeleteSwapHistoryEntry, ClearSwapHistory } from '../../bindings/npk-editor/npkservice';
 
 export interface AlbumInfo {
   index: number;
@@ -26,7 +26,9 @@ export interface SpriteInfo {
 export interface SwapHistoryEntry {
   id: string;
   timestamp: string;
-  npkFile: string;
+  npkFile?: string;   // 旧版单文件字段，兼容历史记录
+  npkFileA?: string;
+  npkFileB?: string;
   pathA: string;
   pathB: string;
 }
@@ -45,10 +47,10 @@ export const useNpkStore = defineStore('npk', {
     npkTagsMap: {} as Record<string, string[] | null | undefined>,
     swapHistory: [] as SwapHistoryEntry[],
     
-    // Swap points state
-    swapPointAIndex: -1,
+    // Swap points state（每个换点记录所属 NPK 文件，支持跨文件互换；路径是稳定定位标识）
+    swapPointANpk: '',
     swapPointAPath: '',
-    swapPointBIndex: -1,
+    swapPointBNpk: '',
     swapPointBPath: '',
   }),
 
@@ -66,9 +68,12 @@ export const useNpkStore = defineStore('npk', {
       return null;
     },
     isSwapReady(): boolean {
-      return this.swapPointAIndex !== -1 && 
-             this.swapPointBIndex !== -1 && 
-             this.swapPointAIndex !== this.swapPointBIndex;
+      const aSet = this.swapPointANpk !== '' && this.swapPointAPath !== '';
+      const bSet = this.swapPointBNpk !== '' && this.swapPointBPath !== '';
+      if (!aSet || !bSet) return false;
+      // 同一文件同一路径即同一个换点，不允许
+      if (this.swapPointANpk === this.swapPointBNpk && this.swapPointAPath === this.swapPointBPath) return false;
+      return true;
     }
   },
 
@@ -173,7 +178,6 @@ export const useNpkStore = defineStore('npk', {
       this.selectedSpriteIndex = -1;
       this.loading = true;
       this.error = null;
-      this.clearSwapPoints();
       try {
         const res = await OpenNpkByBasename(filename);
         this.albums = res || [];
@@ -195,7 +199,6 @@ export const useNpkStore = defineStore('npk', {
         this.sprites = [];
         this.selectedSpriteIndex = -1;
         this.activeNpkPath = path;
-        this.clearSwapPoints();
       } catch (err: any) {
         this.error = err.message || String(err);
       } finally {
@@ -226,20 +229,20 @@ export const useNpkStore = defineStore('npk', {
       this.selectedSpriteIndex = index;
     },
 
-    setSwapPointA(index: number, path: string) {
-      this.swapPointAIndex = index;
+    setSwapPointA(path: string) {
+      this.swapPointANpk = this.selectedNpkFilename;
       this.swapPointAPath = path;
     },
 
-    setSwapPointB(index: number, path: string) {
-      this.swapPointBIndex = index;
+    setSwapPointB(path: string) {
+      this.swapPointBNpk = this.selectedNpkFilename;
       this.swapPointBPath = path;
     },
 
     clearSwapPoints() {
-      this.swapPointAIndex = -1;
+      this.swapPointANpk = '';
       this.swapPointAPath = '';
-      this.swapPointBIndex = -1;
+      this.swapPointBNpk = '';
       this.swapPointBPath = '';
     },
 
@@ -247,35 +250,28 @@ export const useNpkStore = defineStore('npk', {
       if (!this.isSwapReady) return;
       this.loading = true;
       this.error = null;
+      const npkA = this.swapPointANpk;
       const pathA = this.swapPointAPath;
+      const npkB = this.swapPointBNpk;
       const pathB = this.swapPointBPath;
-      const idxA = this.swapPointAIndex;
-      const idxB = this.swapPointBIndex;
       try {
-        await SwapAlbums(idxA, idxB);
-        
-        // Record history entry
-        const entry = {
+        await SwapAlbumPaths(npkA, pathA, npkB, pathB);
+
+        // Record history entry（记录 A/B 两个文件；同文件时两者相同）
+        const entry: SwapHistoryEntry = {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           timestamp: new Date().toISOString(),
-          npkFile: this.selectedNpkFilename,
+          npkFile: npkA,
+          npkFileA: npkA,
+          npkFileB: npkB,
           pathA,
           pathB,
         };
         await AddSwapHistoryEntry(entry);
         this.swapHistory.unshift(entry);
-        
-        // Re-read current NPK files layout to refresh the store
-        if (this.selectedNpkFilename) {
-          const res = await OpenNpkByBasename(this.selectedNpkFilename);
-          this.albums = res || [];
-          
-          // Re-select active album to refresh sprites
-          if (this.selectedAlbumIndex !== -1) {
-            const spritesRes = await GetSprites(this.selectedAlbumIndex);
-            this.sprites = spritesRes || [];
-          }
-        }
+
+        // 后端已落盘两个文件；若当前正在查看受影响的文件，重新读取以刷新列表
+        await this.refreshIfAffected(npkA, npkB);
         this.clearSwapPoints();
       } catch (err: any) {
         this.error = err.message || String(err);
@@ -284,49 +280,54 @@ export const useNpkStore = defineStore('npk', {
       }
     },
 
+    // 若当前打开的文件是互换涉及的 A 或 B 文件，重新加载其分包列表并刷新帧预览
+    async refreshIfAffected(npkA: string, npkB: string) {
+      if (this.selectedNpkFilename !== npkA && this.selectedNpkFilename !== npkB) return;
+      const res = await OpenNpkByBasename(this.selectedNpkFilename);
+      this.albums = res || [];
+      if (this.selectedAlbumIndex !== -1) {
+        const spritesRes = await GetSprites(this.selectedAlbumIndex);
+        this.sprites = spritesRes || [];
+      }
+    },
+
     // Re-apply a historical swap (works as both redo and undo since A↔B is symmetric)
     async swapByHistory(entry: SwapHistoryEntry) {
       this.loading = true;
       this.error = null;
       try {
-        // Ensure the right NPK is open
-        if (this.selectedNpkFilename !== entry.npkFile) {
-          const res = await OpenNpkByBasename(entry.npkFile);
-          this.albums = res || [];
-          this.selectedNpkFilename = entry.npkFile;
-          this.activeNpkPath = entry.npkFile;
-          this.selectedAlbumIndex = -1;
-          this.sprites = [];
-          this.selectedSpriteIndex = -1;
+        const npkA = entry.npkFileA || entry.npkFile || '';
+        const npkB = entry.npkFileB || entry.npkFile || '';
+        const missing = [...new Set([npkA, npkB])].filter(f => f && !this.npkFiles.includes(f));
+        if (!npkA || !npkB) {
+          this.error = '历史记录缺少 NPK 文件信息，无法重放';
+          return;
         }
-
-        // Find album indices by path
-        const idxA = this.albums.findIndex(a => a.path === entry.pathA);
-        const idxB = this.albums.findIndex(a => a.path === entry.pathB);
-        if (idxA === -1 || idxB === -1) {
-          this.error = `未能在 ${entry.npkFile} 中找到对应的分包路径，可能已被修改`;
+        if (missing.length > 0) {
+          this.error = `当前目录中找不到历史记录所需的 NPK 文件：${missing.join('、')}`;
           return;
         }
 
-        await SwapAlbums(idxA, idxB);
+        await SwapAlbumPaths(npkA, entry.pathA, npkB, entry.pathB);
 
         // Record the re-swap as a new history entry
-        const newEntry = {
+        const newEntry: SwapHistoryEntry = {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           timestamp: new Date().toISOString(),
-          npkFile: entry.npkFile,
+          npkFile: npkA,
+          npkFileA: npkA,
+          npkFileB: npkB,
           pathA: entry.pathA,
           pathB: entry.pathB,
         };
         await AddSwapHistoryEntry(newEntry);
         this.swapHistory.unshift(newEntry);
 
-        // Refresh albums and sprites
-        const refreshed = await OpenNpkByBasename(entry.npkFile);
-        this.albums = refreshed || [];
-        if (this.selectedAlbumIndex !== -1) {
-          const spritesRes = await GetSprites(this.selectedAlbumIndex);
-          this.sprites = spritesRes || [];
+        // 若当前查看的文件受影响则刷新；否则打开 A 文件以便看到结果
+        if (this.selectedNpkFilename === npkA || this.selectedNpkFilename === npkB) {
+          await this.refreshIfAffected(npkA, npkB);
+        } else {
+          await this.selectNpkFile(npkA);
         }
         this.clearSwapPoints();
       } catch (err: any) {

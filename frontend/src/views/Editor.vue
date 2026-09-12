@@ -151,12 +151,15 @@
         <div class="text-[9px] font-bold text-slate-500 uppercase tracking-wider flex justify-between items-center">
           <span>外观双向替换工具</span>
           <button 
-            v-if="store.swapPointAIndex !== -1 || store.swapPointBIndex !== -1" 
+            v-if="store.swapPointAPath || store.swapPointBPath" 
             @click="store.clearSwapPoints" 
             class="text-[9px] text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer font-bold"
           >
             清空
           </button>
+        </div>
+        <div class="text-[8px] text-slate-400 leading-tight">
+          换点可跨文件：先设 A，再切到另一个 NPK 设 B，切换文件不会清除已设的换点。
         </div>
         <div class="grid grid-cols-2 gap-2 text-[9px]">
           <div class="bg-white p-2 rounded-lg border border-slate-200 flex flex-col min-w-0 shadow-xs">
@@ -164,13 +167,16 @@
             <span class="truncate font-bold mt-0.5 text-slate-700" :class="store.swapPointAPath ? 'text-brand-primary' : ''" :title="store.swapPointAPath || '未设置'">
               {{ store.swapPointAPath ? getFilename(store.swapPointAPath) : '【未设置】' }}
             </span>
+            <span v-if="store.swapPointANpk" class="truncate text-[8px] text-slate-400 font-mono mt-0.5" :title="store.swapPointANpk">
+              {{ store.swapPointANpk }}
+            </span>
             <n-button 
               size="tiny" 
               type="primary" 
               secondary 
               class="mt-1.5 text-[9px] font-bold" 
               :disabled="!store.selectedAlbum"
-              @click="store.selectedAlbum && store.setSwapPointA(store.selectedAlbumIndex, store.selectedAlbum.path)"
+              @click="store.selectedAlbum && store.setSwapPointA(store.selectedAlbum.path)"
             >
               设为 A
             </n-button>
@@ -180,13 +186,16 @@
             <span class="truncate font-bold mt-0.5 text-slate-700" :class="store.swapPointBPath ? 'text-brand-primary' : ''" :title="store.swapPointBPath || '未设置'">
               {{ store.swapPointBPath ? getFilename(store.swapPointBPath) : '【未设置】' }}
             </span>
+            <span v-if="store.swapPointBNpk" class="truncate text-[8px] text-slate-400 font-mono mt-0.5" :title="store.swapPointBNpk">
+              {{ store.swapPointBNpk }}
+            </span>
             <n-button 
               size="tiny" 
               type="primary" 
               secondary 
               class="mt-1.5 text-[9px] font-bold" 
               :disabled="!store.selectedAlbum"
-              @click="store.selectedAlbum && store.setSwapPointB(store.selectedAlbumIndex, store.selectedAlbum.path)"
+              @click="store.selectedAlbum && store.setSwapPointB(store.selectedAlbum.path)"
             >
               设为 B
             </n-button>
@@ -204,7 +213,7 @@
           <template #icon>
             <i class="i-lucide-arrow-left-right inline-block w-3.5 h-3.5 align-middle shrink-0"></i>
           </template>
-          双向对调外观 (A ↔ B)
+          {{ store.swapPointANpk === store.swapPointBNpk ? '双向对调外观 (A ↔ B)' : '跨文件对调外观 (A ↔ B)' }}
         </n-button>
       </div>
 
@@ -238,10 +247,10 @@
             :key="entry.id"
             class="px-3 py-2 border-b border-slate-100 last:border-0 hover:bg-brand-primary/5 transition-colors group/entry"
           >
-            <!-- NPK file badge -->
+            <!-- NPK file badge（跨文件时显示 A ↔ B 两个文件） -->
             <div class="flex items-center justify-between gap-1 mb-1">
-              <span class="text-[8px] font-bold bg-slate-100 text-slate-500 px-1.5 py-0.25 rounded font-mono truncate max-w-[65%]" :title="entry.npkFile">
-                {{ entry.npkFile }}
+              <span class="text-[8px] font-bold bg-slate-100 text-slate-500 px-1.5 py-0.25 rounded font-mono truncate max-w-[75%]" :title="historyFileLabel(entry)">
+                {{ historyFileLabel(entry) }}
               </span>
               <span class="text-[8px] text-slate-400 font-mono shrink-0">{{ formatHistoryTime(entry.timestamp) }}</span>
             </div>
@@ -633,7 +642,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { useNpkStore } from '../store/npk';
+import { useNpkStore, type SwapHistoryEntry } from '../store/npk';
 import { 
   NButton, 
   NInput, 
@@ -945,7 +954,14 @@ const handleSwap = async () => {
 // Swap history UI state
 const showSwapHistory = ref(false);
 
-const handleReswap = async (entry: { id: string; timestamp: string; npkFile: string; pathA: string; pathB: string }) => {
+// 历史记录的文件标签：同文件显示一个文件名，跨文件显示 "A ↔ B"
+const historyFileLabel = (entry: SwapHistoryEntry): string => {
+  const a = entry.npkFileA || entry.npkFile || '';
+  const b = entry.npkFileB || entry.npkFile || '';
+  return a === b ? a : `${a} ↔ ${b}`;
+};
+
+const handleReswap = async (entry: SwapHistoryEntry) => {
   const pathA = getFilename(entry.pathA);
   const pathB = getFilename(entry.pathB);
   await store.swapByHistory(entry);

@@ -30,7 +30,13 @@ export interface SpriteInfo {
 export interface SwapHistoryEntry {
     "id": string;
     "timestamp": string;
-    "npkFile": string;
+
+    /**
+     * NpkFile 为旧版单文件字段，保留以兼容历史记录；新版使用 NpkFileA/NpkFileB
+     */
+    "npkFile"?: string;
+    "npkFileA"?: string;
+    "npkFileB"?: string;
     "pathA": string;
     "pathB": string;
 }

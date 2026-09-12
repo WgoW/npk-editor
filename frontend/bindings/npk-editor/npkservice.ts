@@ -73,7 +73,7 @@ export function GetSprites(albumIndex: number): $CancellablePromise<$models.Spri
 }
 
 /**
- * GetSwapHistory 获取所有外观替换历史记录
+ * GetSwapHistory 获取所有外观替换历史记录（旧版单文件记录会被补全为 A/B 双文件字段）
  */
 export function GetSwapHistory(): $CancellablePromise<$models.SwapHistoryEntry[] | null> {
     return $Call.ByID(61425063);
@@ -136,10 +136,14 @@ export function SetNpkTags(filename: string, tags: string[] | null): $Cancellabl
 }
 
 /**
- * SwapAlbums 交换两个 IMG 分包（Album）的外观数据（支持双向替换功能）
+ * SwapAlbumPaths 外观双向替换（换名互换）：只修改两个分包在各自 NPK 索引表中的路径，
+ * 采用字节级原地补丁——仅改写两个索引条目的 256 字节加密路径并重算头部哈希，
+ * 像素数据逐字保留、不做任何重编码，因此对任意 IMG 版本（含 Ver5）都是无损的。
+ * 支持同一文件内互换（npkA == npkB）与跨 NPK 文件互换，成功后即已落盘。
+ * 定位方式为 (NPK 文件名, IMG 路径)，路径稳定、不依赖索引顺序，历史记录重放可直接复用。
  */
-export function SwapAlbums(indexA: number, indexB: number): $CancellablePromise<void> {
-    return $Call.ByID(4080708009, indexA, indexB);
+export function SwapAlbumPaths(npkA: string, pathA: string, npkB: string, pathB: string): $CancellablePromise<void> {
+    return $Call.ByID(3192649532, npkA, pathA, npkB, pathB);
 }
 
 /**

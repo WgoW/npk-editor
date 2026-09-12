@@ -21,9 +21,25 @@ import (
 type SwapHistoryEntry struct {
 	ID        string `json:"id"`
 	Timestamp string `json:"timestamp"`
-	NpkFile   string `json:"npkFile"`
-	PathA     string `json:"pathA"`
-	PathB     string `json:"pathB"`
+	// NpkFile 为旧版单文件字段，保留以兼容历史记录；新版使用 NpkFileA/NpkFileB
+	NpkFile  string `json:"npkFile,omitempty"`
+	NpkFileA string `json:"npkFileA,omitempty"`
+	NpkFileB string `json:"npkFileB,omitempty"`
+	PathA    string `json:"pathA"`
+	PathB    string `json:"pathB"`
+}
+
+// normalizeSwapEntry 补全双文件字段，使旧版单文件记录也能按统一的 A/B 文件读取
+func normalizeSwapEntry(e *SwapHistoryEntry) {
+	if e.NpkFileA == "" {
+		e.NpkFileA = e.NpkFile
+	}
+	if e.NpkFileB == "" {
+		e.NpkFileB = e.NpkFile
+	}
+	if e.NpkFile == "" {
+		e.NpkFile = e.NpkFileA
+	}
 }
 
 type AppConfig struct {
@@ -420,30 +436,69 @@ func (s *NpkService) DeleteSprite(albumIndex, spriteIndex int) error {
 	return nil
 }
 
-// SwapAlbums 交换两个 IMG 分包（Album）的外观数据（支持双向替换功能）
-func (s *NpkService) SwapAlbums(indexA, indexB int) error {
-	if s.activeNpk == nil {
-		return errors.New("未加载任何活跃的 NPK 文件")
+// SwapAlbumPaths 外观双向替换（换名互换）：只修改两个分包在各自 NPK 索引表中的路径，
+// 采用字节级原地补丁——仅改写两个索引条目的 256 字节加密路径并重算头部哈希，
+// 像素数据逐字保留、不做任何重编码，因此对任意 IMG 版本（含 Ver5）都是无损的。
+// 支持同一文件内互换（npkA == npkB）与跨 NPK 文件互换，成功后即已落盘。
+// 定位方式为 (NPK 文件名, IMG 路径)，路径稳定、不依赖索引顺序，历史记录重放可直接复用。
+func (s *NpkService) SwapAlbumPaths(npkA, pathA, npkB, pathB string) error {
+	if s.npkDirectory == "" {
+		return errors.New("尚未选择 NPK 目录")
 	}
-	if indexA < 0 || indexA >= len(s.activeNpk.Albums) || indexB < 0 || indexB >= len(s.activeNpk.Albums) {
-		return errors.New("替换分包索引超出了文件范围")
+	if npkA == "" || npkB == "" {
+		return errors.New("未指定参与互换的 NPK 文件")
+	}
+	if npkA == npkB && pathA == pathB {
+		return errors.New("两个换点完全相同，无需互换")
+	}
+	if !s.hasNpkFile(npkA) {
+		return fmt.Errorf("当前目录中不存在 NPK 文件：%s", npkA)
+	}
+	if !s.hasNpkFile(npkB) {
+		return fmt.Errorf("当前目录中不存在 NPK 文件：%s", npkB)
 	}
 
-	albumA := s.activeNpk.Albums[indexA]
-	albumB := s.activeNpk.Albums[indexB]
+	fullA := filepath.Join(s.npkDirectory, npkA)
+	fullB := filepath.Join(s.npkDirectory, npkB)
+	if err := npk.SwapEntryPaths(fullA, pathA, fullB, pathB); err != nil {
+		return err
+	}
 
-	// 交换它们的格式版本、索引大小、帧数、帧列表、调色板表、贴图缓存、目标重定向和总长度
-	albumA.Version, albumB.Version = albumB.Version, albumA.Version
-	albumA.IndexLength, albumB.IndexLength = albumB.IndexLength, albumA.IndexLength
-	albumA.Count, albumB.Count = albumB.Count, albumA.Count
-	albumA.Sprites, albumB.Sprites = albumB.Sprites, albumA.Sprites
-	albumA.Tables, albumB.Tables = albumB.Tables, albumA.Tables
-	albumA.TableIndex, albumB.TableIndex = albumB.TableIndex, albumA.TableIndex
-	albumA.Textures, albumB.Textures = albumB.Textures, albumA.Textures
-	albumA.Target, albumB.Target = albumB.Target, albumA.Target
-	albumA.Length, albumB.Length = albumB.Length, albumA.Length
-
+	// 若当前活跃文件涉及互换，仅同步内存中的路径与磁盘一致，不丢失未保存的编辑
+	if fullA == fullB {
+		s.syncActivePaths(fullA, map[string]string{pathA: pathB, pathB: pathA})
+	} else {
+		s.syncActivePaths(fullA, map[string]string{pathA: pathB})
+		s.syncActivePaths(fullB, map[string]string{pathB: pathA})
+	}
 	return nil
+}
+
+// syncActivePaths 将活跃文件中与磁盘补丁一致的旧路径替换为新路径
+func (s *NpkService) syncActivePaths(fullPath string, repl map[string]string) {
+	if s.activeNpk == nil || s.activeNpk.FilePath != fullPath {
+		return
+	}
+	for _, album := range s.activeNpk.Albums {
+		if newPath, ok := repl[album.Path]; ok {
+			album.Path = newPath
+		}
+	}
+	for _, entry := range s.activeNpk.Entries {
+		if newPath, ok := repl[entry.Path]; ok {
+			entry.Path = newPath
+		}
+	}
+}
+
+// hasNpkFile 判断给定文件名是否在当前扫描到的 NPK 列表中
+func (s *NpkService) hasNpkFile(basename string) bool {
+	for _, name := range s.npkFiles {
+		if name == basename {
+			return true
+		}
+	}
+	return false
 }
 
 // SaveActiveNpk 直接保存（覆盖原文件）
@@ -687,7 +742,7 @@ func saveConfig(cfg AppConfig) error {
 	return os.WriteFile(cfgFile, data, 0644)
 }
 
-// GetSwapHistory 获取所有外观替换历史记录
+// GetSwapHistory 获取所有外观替换历史记录（旧版单文件记录会被补全为 A/B 双文件字段）
 func (s *NpkService) GetSwapHistory() ([]SwapHistoryEntry, error) {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -695,6 +750,9 @@ func (s *NpkService) GetSwapHistory() ([]SwapHistoryEntry, error) {
 	}
 	if cfg.SwapHistory == nil {
 		return []SwapHistoryEntry{}, nil
+	}
+	for i := range cfg.SwapHistory {
+		normalizeSwapEntry(&cfg.SwapHistory[i])
 	}
 	return cfg.SwapHistory, nil
 }
