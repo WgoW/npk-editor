@@ -42,6 +42,8 @@ export const useNpkStore = defineStore('npk', {
     sprites: [] as SpriteInfo[],
     selectedSpriteIndex: -1,
     loading: false,
+    // 错误信息仅供 UI 展示：会常驻到下一次操作（各动作开始时会重置为 null）或被用户手动关闭。
+    // 因此动作的成功与否必须看动作返回值（Promise<boolean>），不能用 error 是否为空来判断。
     error: null as string | null,
     activeNpkPath: '' as string,
     npkTagsMap: {} as Record<string, string[] | null | undefined>,
@@ -78,6 +80,11 @@ export const useNpkStore = defineStore('npk', {
   },
 
   actions: {
+    // 手动关闭错误条（错误信息本身常驻，直到下一次操作或被关闭）
+    clearError() {
+      this.error = null;
+    },
+
     async loadNpkTagsMap() {
       try {
         const res = await GetNpkTagsMap();
@@ -97,6 +104,7 @@ export const useNpkStore = defineStore('npk', {
     },
 
     async deleteHistoryEntry(id: string) {
+      this.error = null;
       try {
         await DeleteSwapHistoryEntry(id);
         this.swapHistory = this.swapHistory.filter(e => e.id !== id);
@@ -106,6 +114,7 @@ export const useNpkStore = defineStore('npk', {
     },
 
     async clearHistory() {
+      this.error = null;
       try {
         await ClearSwapHistory();
         this.swapHistory = [];
@@ -115,6 +124,7 @@ export const useNpkStore = defineStore('npk', {
     },
 
     async setNpkTags(filename: string, tags: string[]) {
+      this.error = null;
       try {
         await SetNpkTags(filename, tags);
         this.npkTagsMap[filename] = tags;
@@ -246,8 +256,9 @@ export const useNpkStore = defineStore('npk', {
       this.swapPointBPath = '';
     },
 
-    async swapPoints() {
-      if (!this.isSwapReady) return;
+    // 返回值即成功与否：store.error 常驻供展示，不能当作成功判据
+    async swapPoints(): Promise<boolean> {
+      if (!this.isSwapReady) return false;
       this.loading = true;
       this.error = null;
       const npkA = this.swapPointANpk;
@@ -273,8 +284,10 @@ export const useNpkStore = defineStore('npk', {
         // 后端已落盘两个文件；若当前正在查看受影响的文件，重新读取以刷新列表
         await this.refreshIfAffected(npkA, npkB);
         this.clearSwapPoints();
+        return true;
       } catch (err: any) {
         this.error = err.message || String(err);
+        return false;
       } finally {
         this.loading = false;
       }
@@ -291,8 +304,10 @@ export const useNpkStore = defineStore('npk', {
       }
     },
 
-    // Re-apply a historical swap (works as both redo and undo since A↔B is symmetric)
-    async swapByHistory(entry: SwapHistoryEntry) {
+    // Re-apply a historical swap: A↔B 是自逆操作，重复执行即来回对调（既撤回也重做）。
+    // 方向由后端依据文件当前状态判定，因此这里直接复用记录里的 (文件, 路径)。
+    // 返回值即成功与否：store.error 常驻供展示，不能当作成功判据
+    async swapByHistory(entry: SwapHistoryEntry): Promise<boolean> {
       this.loading = true;
       this.error = null;
       try {
@@ -301,11 +316,11 @@ export const useNpkStore = defineStore('npk', {
         const missing = [...new Set([npkA, npkB])].filter(f => f && !this.npkFiles.includes(f));
         if (!npkA || !npkB) {
           this.error = '历史记录缺少 NPK 文件信息，无法重放';
-          return;
+          return false;
         }
         if (missing.length > 0) {
           this.error = `当前目录中找不到历史记录所需的 NPK 文件：${missing.join('、')}`;
-          return;
+          return false;
         }
 
         await SwapAlbumPaths(npkA, entry.pathA, npkB, entry.pathB);
@@ -330,8 +345,10 @@ export const useNpkStore = defineStore('npk', {
           await this.selectNpkFile(npkA);
         }
         this.clearSwapPoints();
+        return true;
       } catch (err: any) {
         this.error = err.message || String(err);
+        return false;
       } finally {
         this.loading = false;
       }
@@ -359,78 +376,96 @@ export const useNpkStore = defineStore('npk', {
       }
     },
 
-    async replaceSprite(pngBase64: string, colorBits: string) {
-      if (this.selectedAlbumIndex === -1 || this.selectedSpriteIndex === -1) return;
+    async replaceSprite(pngBase64: string, colorBits: string): Promise<boolean> {
+      if (this.selectedAlbumIndex === -1 || this.selectedSpriteIndex === -1) return false;
       this.loading = true;
+      this.error = null;
       try {
         await ReplaceSprite(this.selectedAlbumIndex, this.selectedSpriteIndex, pngBase64, colorBits);
         const res = await GetSprites(this.selectedAlbumIndex);
         this.sprites = res || [];
+        return true;
       } catch (err: any) {
         this.error = err.message || String(err);
+        return false;
       } finally {
         this.loading = false;
       }
     },
 
-    async addSprite(pngBase64: string, colorBits: string) {
-      if (this.selectedAlbumIndex === -1) return;
+    async addSprite(pngBase64: string, colorBits: string): Promise<boolean> {
+      if (this.selectedAlbumIndex === -1) return false;
       this.loading = true;
+      this.error = null;
       try {
         await AddSprite(this.selectedAlbumIndex, pngBase64, colorBits);
         const res = await GetSprites(this.selectedAlbumIndex);
         this.sprites = res || [];
         this.selectedSpriteIndex = this.sprites.length - 1;
+        return true;
       } catch (err: any) {
         this.error = err.message || String(err);
+        return false;
       } finally {
         this.loading = false;
       }
     },
 
-    async deleteSprite() {
-      if (this.selectedAlbumIndex === -1 || this.selectedSpriteIndex === -1) return;
+    async deleteSprite(): Promise<boolean> {
+      if (this.selectedAlbumIndex === -1 || this.selectedSpriteIndex === -1) return false;
       this.loading = true;
+      this.error = null;
       try {
         await DeleteSprite(this.selectedAlbumIndex, this.selectedSpriteIndex);
         const res = await GetSprites(this.selectedAlbumIndex);
         this.sprites = res || [];
         this.selectedSpriteIndex = this.sprites.length > 0 ? 0 : -1;
+        return true;
       } catch (err: any) {
         this.error = err.message || String(err);
+        return false;
       } finally {
         this.loading = false;
       }
     },
 
-    async saveActiveNpk() {
+    async saveActiveNpk(): Promise<boolean> {
       this.loading = true;
+      this.error = null;
       try {
         await SaveActiveNpk();
+        return true;
       } catch (err: any) {
         this.error = err.message || String(err);
+        return false;
       } finally {
         this.loading = false;
       }
     },
 
-    async saveActiveNpkAs() {
+    async saveActiveNpkAs(): Promise<boolean> {
       this.loading = true;
+      this.error = null;
       try {
         await SaveActiveNpkAs();
+        return true;
       } catch (err: any) {
         this.error = err.message || String(err);
+        return false;
       } finally {
         this.loading = false;
       }
     },
 
-    async exportSprite() {
-      if (this.selectedAlbumIndex === -1 || this.selectedSpriteIndex === -1) return;
+    async exportSprite(): Promise<boolean> {
+      if (this.selectedAlbumIndex === -1 || this.selectedSpriteIndex === -1) return false;
+      this.error = null;
       try {
         await ExportSpriteToPNG(this.selectedAlbumIndex, this.selectedSpriteIndex);
+        return true;
       } catch (err: any) {
         this.error = err.message || String(err);
+        return false;
       }
     }
   }

@@ -441,6 +441,8 @@ func (s *NpkService) DeleteSprite(albumIndex, spriteIndex int) error {
 // 像素数据逐字保留、不做任何重编码，因此对任意 IMG 版本（含 Ver5）都是无损的。
 // 支持同一文件内互换（npkA == npkB）与跨 NPK 文件互换，成功后即已落盘。
 // 定位方式为 (NPK 文件名, IMG 路径)，路径稳定、不依赖索引顺序，历史记录重放可直接复用。
+// 互换自逆：同一对分包重复对调即来回切换（撤回/重做），执行方向由文件当前状态自动判定，
+// 因此历史记录里的 (文件, 路径) 组合可以反复重放而不必关心它记录的是哪一次方向。
 func (s *NpkService) SwapAlbumPaths(npkA, pathA, npkB, pathB string) error {
 	if s.npkDirectory == "" {
 		return errors.New("尚未选择 NPK 目录")
@@ -464,12 +466,13 @@ func (s *NpkService) SwapAlbumPaths(npkA, pathA, npkB, pathB string) error {
 		return err
 	}
 
-	// 若当前活跃文件涉及互换，仅同步内存中的路径与磁盘一致，不丢失未保存的编辑
-	if fullA == fullB {
-		s.syncActivePaths(fullA, map[string]string{pathA: pathB, pathB: pathA})
-	} else {
-		s.syncActivePaths(fullA, map[string]string{pathA: pathB})
-		s.syncActivePaths(fullB, map[string]string{pathB: pathA})
+	// 若当前活跃文件涉及互换，仅同步内存中的路径与磁盘一致，不丢失未保存的编辑。
+	// 实际执行方向由 SwapEntryPaths 依据文件当前状态判定，因此这里用对称映射 pathA↔pathB：
+	// 无论按哪个方向落地，参与改名的只有文件中确实存在的那个路径，映射结果都与磁盘一致。
+	repl := map[string]string{pathA: pathB, pathB: pathA}
+	s.syncActivePaths(fullA, repl)
+	if fullA != fullB {
+		s.syncActivePaths(fullB, repl)
 	}
 	return nil
 }

@@ -11,11 +11,26 @@ import (
 
 const npkEntrySize = 264 // 索引条目：Offset(4) + Length(4) + 加密路径(256)
 
+// AlbumNotFoundError 表示给定分包路径在目标 NPK 索引中不存在。
+// 互换是自逆操作，跨文件时却表现为“把 fileA 里的 pathA 改名为 pathB”，
+// 因此“同一对分包再对调一次”时请求方向会落空——SwapEntryPaths 据此错误
+// 判定文件已处于互换后状态，改按反方向执行，使同一对分包可以来回对调。
+type AlbumNotFoundError struct {
+	FilePath string
+	Path     string
+}
+
+func (e *AlbumNotFoundError) Error() string {
+	return fmt.Sprintf("在 %s 中未找到分包 %s", e.FilePath, e.Path)
+}
+
 // SwapEntryPaths 在磁盘上执行外观双向替换（换名互换）：只改写文件索引中
 // pathA / pathB 对应两个条目的加密路径字段，并重算文件头哈希；
 // 偏移、长度与全部 IMG 数据字节保持逐字原样，不发生任何重编码，
 // 因此对任意 IMG 版本（含 Ver5）都是无损的。
 // fileA 与 fileB 可以相同（同文件内互换）。
+// 方向容错：若给定方向因分包不存在而落空、反方向却成立，说明这对分包已经互换过，
+// 此时按反方向执行（等价于撤回上次互换）；两个方向都不成立时回报原始方向的错误。
 // 先对所有涉及文件做只读校验，全部通过后才开始写入，避免写一半失败。
 func SwapEntryPaths(fileA, pathA, fileB, pathB string) error {
 	if fileA == "" || fileB == "" {
@@ -28,6 +43,30 @@ func SwapEntryPaths(fileA, pathA, fileB, pathB string) error {
 		return errors.New("两个换点完全相同，无需互换")
 	}
 
+	plans, err := planSwapJobs(fileA, pathA, fileB, pathB)
+	if err != nil {
+		var notFound *AlbumNotFoundError
+		// 同文件互换两个方向等价（替换表相同），无需重试
+		if fileB == fileA || !errors.As(err, &notFound) {
+			return err
+		}
+		altPlans, altErr := planSwapJobs(fileA, pathB, fileB, pathA)
+		if altErr != nil {
+			return err
+		}
+		plans = altPlans
+	}
+	for _, p := range plans {
+		if err := p.apply(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// planSwapJobs 只读规划一次互换：pathA 在 fileA 中、pathB 在 fileB 中各自改名到对方。
+// 全部文件的计划都成功后才由调用方写入。
+func planSwapJobs(fileA, pathA, fileB, pathB string) ([]*entryPatchPlan, error) {
 	type job struct {
 		filePath string
 		repl     map[string]string
@@ -43,16 +82,11 @@ func SwapEntryPaths(fileA, pathA, fileB, pathB string) error {
 	for i, j := range jobs {
 		plan, err := planEntryPathReplacement(j.filePath, j.repl)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		plans[i] = plan
 	}
-	for _, p := range plans {
-		if err := p.apply(); err != nil {
-			return err
-		}
-	}
-	return nil
+	return plans, nil
 }
 
 // entryPatchPlan 描述完成一次路径替换所需的最小写入集合：索引路径字段 + 头部哈希
@@ -109,7 +143,7 @@ func planEntryPathReplacement(filePath string, repl map[string]string) (*entryPa
 	}
 	for old := range repl {
 		if _, ok := slots[old]; !ok {
-			return nil, fmt.Errorf("在 %s 中未找到分包 %s", filePath, old)
+			return nil, &AlbumNotFoundError{FilePath: filePath, Path: old}
 		}
 	}
 

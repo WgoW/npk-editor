@@ -3,6 +3,7 @@ package npk
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -164,6 +165,75 @@ const (
 	greenPath = "character/swordman/coat/green.img"
 	bluePath  = "character/fighter/coat/blue.img"
 )
+
+// TestSwapEntryPathsCrossFileToggle 跨文件互换的方向容错（前端“再次对调”依赖此行为）：
+// 跨文件互换表现为“把 A 里的 redPath 改名为 bluePath”，因此同方向的第二次调用
+// 会因 A 中已无 redPath 而落空——此时必须自动改按反方向执行，使同一对分包可来回对调；
+// 对调回来后两个文件需逐字节复原。
+func TestSwapEntryPathsCrossFileToggle(t *testing.T) {
+	dir := t.TempDir()
+	pathA := filepath.Join(dir, "A.NPK")
+	pathB := filepath.Join(dir, "B.NPK")
+
+	saveTestNpk(t, pathA, buildTestAlbum(redPath, 255, 0, 0, 2))
+	saveTestNpk(t, pathB, buildTestAlbum(bluePath, 0, 0, 255, 3))
+
+	originalA := afterFile(t, pathA)
+	originalB := afterFile(t, pathB)
+
+	// 第一次：正向互换（A 持有 redPath、B 持有 bluePath）
+	if err := SwapEntryPaths(pathA, redPath, pathB, bluePath); err != nil {
+		t.Fatalf("首次互换失败: %v", err)
+	}
+	swappedA := afterFile(t, pathA)
+	// 第二次：同样的（文件, 路径）参数再调一次，应自动按反方向对调回来
+	if err := SwapEntryPaths(pathA, redPath, pathB, bluePath); err != nil {
+		t.Fatalf("再次对调（方向容错）失败: %v", err)
+	}
+	if !bytes.Equal(originalA, afterFile(t, pathA)) {
+		t.Error("再次对调后 A 未逐字节还原")
+	}
+	if !bytes.Equal(originalB, afterFile(t, pathB)) {
+		t.Error("再次对调后 B 未逐字节还原")
+	}
+
+	// 第三次：又回到互换态，验证可反复对调
+	if err := SwapEntryPaths(pathA, redPath, pathB, bluePath); err != nil {
+		t.Fatalf("第三次对调失败: %v", err)
+	}
+	if !bytes.Equal(swappedA, afterFile(t, pathA)) {
+		t.Error("第三次对调后 A 未回到互换态")
+	}
+
+	// 两个方向都不成立时：回报找不到分包，且不写入任何字节
+	beforeA := afterFile(t, pathA)
+	beforeB := afterFile(t, pathB)
+	err := SwapEntryPaths(pathA, "no/such.img", pathB, "no/such/other.img")
+	var notFound *AlbumNotFoundError
+	if !errors.As(err, &notFound) {
+		t.Errorf("应回报 AlbumNotFoundError，实际 %v", err)
+	}
+	if !bytes.Equal(beforeA, afterFile(t, pathA)) || !bytes.Equal(beforeB, afterFile(t, pathB)) {
+		t.Error("方向判定失败时不应写入任何字节")
+	}
+}
+
+// TestSwapEntryPathsSameFileNotFound 同文件互换没有方向可言：分包不存在时直接失败。
+func TestSwapEntryPathsSameFileNotFound(t *testing.T) {
+	dir := t.TempDir()
+	pathA := filepath.Join(dir, "A.NPK")
+	saveTestNpk(t, pathA, buildTestAlbum(redPath, 255, 0, 0, 1))
+
+	before := afterFile(t, pathA)
+	err := SwapEntryPaths(pathA, redPath, pathA, "no/such.img")
+	var notFound *AlbumNotFoundError
+	if !errors.As(err, &notFound) {
+		t.Errorf("应回报 AlbumNotFoundError，实际 %v", err)
+	}
+	if !bytes.Equal(before, afterFile(t, pathA)) {
+		t.Error("失败时不应写入任何字节")
+	}
+}
 
 // TestSwapEntryPathsCrossFile 跨文件换名互换：走字节级补丁入口，
 // 断言路径互换、负载字节逐字不变、文件大小不变、哈希有效。

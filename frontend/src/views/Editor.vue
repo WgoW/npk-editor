@@ -428,11 +428,27 @@
           <n-spin size="medium" />
           <span class="text-[10px] text-brand-textMuted font-mono">正在加载数据...</span>
         </div>
+        <!-- 错误条：常驻直到下一次操作重置或被手动关闭，正文可选中/复制 -->
         <div v-else-if="store.error" class="bg-red-50 border border-red-200 p-4.5 rounded-xl flex items-start gap-3">
           <i class="i-lucide-alert-triangle text-red-600 text-base shrink-0 mt-0.5"></i>
-          <div>
-            <div class="text-xs font-bold text-red-800">发生错误</div>
-            <div class="text-[10px] text-red-700 mt-1 font-mono break-all">{{ store.error }}</div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-bold text-red-800">发生错误</div>
+              <div class="flex gap-1 shrink-0">
+                <n-button size="tiny" type="error" secondary class="text-[8px] font-bold" @click="copyErrorText">
+                  <template #icon>
+                    <i class="i-lucide-copy inline-block w-2.5 h-2.5 align-middle"></i>
+                  </template>
+                  复制
+                </n-button>
+                <n-button size="tiny" type="error" ghost class="text-[8px] font-bold" @click="store.clearError" title="关闭错误提示">
+                  <template #icon>
+                    <i class="i-lucide-x inline-block w-2.5 h-2.5 align-middle"></i>
+                  </template>
+                </n-button>
+              </div>
+            </div>
+            <div class="text-[10px] text-red-700 mt-1 font-mono break-all select-text">{{ store.error }}</div>
           </div>
         </div>
         <div v-else-if="!store.selectedAlbum" class="h-full flex-center flex-col gap-2.5 text-brand-textMuted opacity-60">
@@ -742,11 +758,12 @@ watch(() => store.selectedSprite, (newSprite) => {
   }
 }, { immediate: true });
 
-// Global Error Event handler in store
+// Global Error Event handler in store：
+// 只负责弹一次 toast；错误信息本身常驻在 store.error，由内容区的错误条展示（可复制/手动关闭），
+// 各动作会在开始前把它重置为 null，因此连续两次相同错误依然会再次提示。
 watch(() => store.error, (newErr) => {
   if (newErr) {
     message.error(newErr);
-    store.error = null; // Clear error to avoid double triggering
   }
 });
 
@@ -885,12 +902,19 @@ const formatSize = (bytes: number) => {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
 };
 
-const copyToClipboard = async (text: string, label: string) => {
+const copyToClipboard = async (text: string, label: string, echoText = true) => {
   try {
     await navigator.clipboard.writeText(text);
-    message.success(`已复制${label}：${text}`);
+    message.success(echoText ? `已复制${label}：${text}` : `已复制${label}`);
   } catch (err) {
     message.error('复制失败，请重试');
+  }
+};
+
+// 复制错误条正文：内容就在眼前，不再回显全文
+const copyErrorText = () => {
+  if (store.error) {
+    copyToClipboard(store.error, '错误信息', false);
   }
 };
 
@@ -913,30 +937,27 @@ const updateFrameSize = () => {
 };
 
 // Actions with messages
+// 一律以动作返回值判断成败：store.error 只负责展示（常驻错误条），不代表最近一次操作的结果
 const handleSave = async () => {
-  await store.saveActiveNpk();
-  if (!store.error) {
+  if (await store.saveActiveNpk()) {
     message.success("保存成功！");
   }
 };
 
 const handleSaveAs = async () => {
-  await store.saveActiveNpkAs();
-  if (!store.error) {
+  if (await store.saveActiveNpkAs()) {
     message.success("文件另存成功！");
   }
 };
 
 const handleExport = async () => {
-  await store.exportSprite();
-  if (!store.error) {
+  if (await store.exportSprite()) {
     message.success("成功导出选中帧！");
   }
 };
 
 const handleDeleteSprite = async () => {
-  await store.deleteSprite();
-  if (!store.error) {
+  if (await store.deleteSprite()) {
     message.success("成功删除该贴图帧！");
   }
 };
@@ -944,8 +965,7 @@ const handleDeleteSprite = async () => {
 const handleSwap = async () => {
   const pathA = getFilename(store.swapPointAPath);
   const pathB = getFilename(store.swapPointBPath);
-  await store.swapPoints();
-  if (!store.error) {
+  if (await store.swapPoints()) {
     message.success(`成功对调外观：${pathA} ↔ ${pathB}！`);
     showSwapHistory.value = true; // Auto-expand history after swap
   }
@@ -964,8 +984,7 @@ const historyFileLabel = (entry: SwapHistoryEntry): string => {
 const handleReswap = async (entry: SwapHistoryEntry) => {
   const pathA = getFilename(entry.pathA);
   const pathB = getFilename(entry.pathB);
-  await store.swapByHistory(entry);
-  if (!store.error) {
+  if (await store.swapByHistory(entry)) {
     message.success(`已再次对调外观：${pathA} ↔ ${pathB}！`);
   }
 };
@@ -1020,8 +1039,7 @@ const onReplaceFileChange = (e: Event) => {
   const reader = new FileReader();
   reader.onload = async () => {
     const base64 = reader.result as string;
-    await store.replaceSprite(base64, targetColorBits.value);
-    if (!store.error) {
+    if (await store.replaceSprite(base64, targetColorBits.value)) {
       message.success("贴图替换完成！");
     }
     input.value = '';
@@ -1042,8 +1060,7 @@ const onAddFileChange = (e: Event) => {
   const reader = new FileReader();
   reader.onload = async () => {
     const base64 = reader.result as string;
-    await store.addSprite(base64, targetColorBits.value);
-    if (!store.error) {
+    if (await store.addSprite(base64, targetColorBits.value)) {
       message.success("成功在末尾追加帧贴图！");
     }
     input.value = '';
